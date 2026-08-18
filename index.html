@@ -115,6 +115,13 @@ tr.hl-row td{background:#f5f1e8;}
 .rm{border:none; background:none; color:var(--ink2); font-size:15px; padding:2px 6px;}
 .rm:hover{color:var(--danger);}
 .row-err{color:var(--danger); font-size:11.5px;}
+.gono{display:inline-block; font-size:11.5px; letter-spacing:.02em; white-space:nowrap;
+  border:1px solid var(--hair); border-radius:2px; padding:1px 5px; background:#fff; color:var(--ink);
+  font-variant-numeric:tabular-nums;}
+.gono.approx{border-style:dashed; color:var(--ink2);}
+.gono.off{border:0; padding:1px 0; color:#a8a49b;}
+.gono-sub{color:var(--ink2); font-size:11px;}
+td.gono-cell{white-space:nowrap;}
 .add-row{margin-top:10px; border:1px dashed var(--hair); background:none; width:100%; padding:8px; color:var(--ink2); font-size:12.5px; border-radius:2px;}
 .add-row:hover{border-color:var(--ink); color:var(--ink);}
 details.coords{margin-top:14px; font-size:12px; color:var(--ink2);}
@@ -169,7 +176,7 @@ footer.ft{margin-top:80px; color:#b5b2aa; font-size:11px; letter-spacing:.2em; t
   <h2 class="sec" id="sec-plan">FLOOR PLAN · 平面圖</h2>
   <ol class="hint-list">
     <li>點擊平面圖上的<b>牆體或文字標籤</b>，跳到對應立面。</li>
-    <li>輸入畫作「<b>高 × 寬 × 數量</b>」，自動均分上牆。<b>名稱與照片為選填</b> — 點列表左側<b>色塊</b>可上傳作品照片，縮圖會直接貼上牆面示意。</li>
+    <li>輸入畫作「<b>高 × 寬 × 數量</b>」，自動均分上牆；<b>號數</b>欄依尺寸自動換算（F/P/M/S），非精確者標 <b>≈</b>，比例太偏標「非標準」且不計入總號數。<b>名稱與照片為選填</b> — 點列表左側<b>色塊</b>可上傳作品照片，縮圖會直接貼上牆面示意。</li>
     <li>畫作可用<b>滑鼠（或觸控）自由拖放</b>，拖曳時自動吸附 <b>10 cm 格點</b>（柱面水平恆置中、只吸垂直）；按住 Alt 拖曳＝0.5 cm 自由微調，方向鍵 1 cm、Shift + 方向鍵 10 cm。</li>
     <li>按「<b>輸出 PDF</b>」，產出統計頁與各牆放樣座標。</li>
     <li>之後把該 PDF <b>拖回本頁</b>（或按「匯入 PDF / JSON」），即可繼續編輯。</li>
@@ -266,6 +273,79 @@ const fmt = v => Number.isInteger(v) ? String(v) : (Math.round(v*10)/10).toFixed
 const uid = () => 'g'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);
 const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+/* ================= 號數（畫布規格）換算 =================
+   台灣畫廊沿用日式畫布規格：F 人物 / P 風景 / M 海景（長邊同、短邊遞減）+ S 正方形。
+   表值採國際標準；台灣坊間對照表多為四捨五入版（72.5 vs 72.7、17.5 vs 18.0），
+   故用「單邊絕對容差」判定是否命中標準規格，超出則以最接近者標 ≈。
+   交叉比對來源：畫材販売.jp 木枠寸法表、191ART 藝術品尺寸表、artoday 油畫畫布 F/P/M。 */
+const CANVAS_TABLE = [ // [號, 長邊, F 短邊, P 短邊, M 短邊]（null = 該型無此號）
+  [0,    18.0,  14.0,  12.0,  10.0], [1,    22.7,  15.8,  14.0,  12.0],
+  [2,    25.8,  17.9,  16.0,  14.0], [3,    27.3,  22.0,  19.0,  16.0],
+  [4,    33.3,  24.2,  22.0,  19.0], [5,    35.0,  27.0,  24.2,  22.0],
+  [6,    41.0,  31.8,  27.3,  24.2], [8,    45.5,  38.0,  33.3,  27.3],
+  [10,   53.0,  45.5,  41.0,  33.3], [12,   60.6,  50.0,  45.5,  41.0],
+  [15,   65.2,  53.0,  50.0,  45.5], [20,   72.7,  60.6,  53.0,  50.0],
+  [25,   80.3,  65.2,  60.6,  53.0], [30,   91.0,  72.7,  65.2,  60.6],
+  [40,  100.0,  80.3,  72.7,  65.2], [50,  116.7,  91.0,  80.3,  72.7],
+  [60,  130.3,  97.0,  89.4,  80.3], [80,  145.5, 112.1,  97.0,  89.4],
+  [100, 162.1, 130.3, 112.1,  97.0], [120, 193.9, 130.3, 112.1,  97.0],
+  [130, 193.9, 162.1,  null,  null], [150, 227.3, 181.8, 162.1, 145.5],
+  [200, 259.1, 193.9, 181.8, 162.1], [300, 290.9, 218.2, 197.0, 181.8],
+  [500, 333.3, 248.5, 218.2, 197.0],
+];
+const CANVAS_SIZES = (()=>{ const out=[];
+  for(const [no,long,f,p,m] of CANVAS_TABLE){
+    if(f!=null) out.push({no,type:'F',long,short:f});
+    if(p!=null) out.push({no,type:'P',long,short:p});
+    if(m!=null) out.push({no,type:'M',long,short:m});
+    if(no!==130) out.push({no,type:'S',long,short:long}); // S = 長邊正方形；130 與 120 長邊同，不重複
+  }
+  return out; })();
+const CANVAS_TOL = 1.0;      // cm 單邊容差 → 判定「就是這個規格」
+const CANVAS_NEAR = 0.15;    // 相對偏差 ≤15% → 標 ≈；超過視為非標準比例，不計入總號數
+function canvasNo(hCm, wCm){
+  const long = Math.max(hCm,wCm), short = Math.min(hCm,wCm);
+  if(!(long>0) || !(short>0)) return null;
+  let best=null;
+  for(const e of CANVAS_SIZES){
+    const dl=Math.abs(e.long-long), ds=Math.abs(e.short-short);
+    const rel=Math.max(dl/e.long, ds/e.short);
+    if(!best || rel<best.rel) best={e, dev:Math.max(dl,ds), rel};
+  }
+  const offspec = best.rel > CANVAS_NEAR;
+  const exact = !offspec && best.dev <= CANVAS_TOL;
+  return {no:best.e.no, type:best.e.type, exact, offspec,
+    label: offspec ? '非標準' : (exact?'':'≈')+best.e.type+best.e.no,
+    ascii: offspec ? '-' : (exact?'':'~')+best.e.type+best.e.no};
+}
+// 號數合計：以「件」為單位（qty 已展開成 artworks），無效列不產生 artwork 故自動排除
+function canvasTotals(ids){
+  const t = {no:0, pieces:0, byType:{F:0,P:0,M:0,S:0}, approx:0, offspec:0};
+  (ids || SURFACES.map(x=>x.id)).forEach(id=>{
+    const ss = state.surfaces[id];
+    const gById = Object.fromEntries(ss.groups.map(g=>[g.id,g]));
+    ss.artworks.forEach(a=>{
+      const g = gById[a.groupId]; if(!g) return;
+      t.pieces++;
+      const c = canvasNo(g.heightCm, g.widthCm);
+      if(!c || c.offspec){ t.offspec++; return; }
+      t.no += c.no; t.byType[c.type] += c.no;
+      if(!c.exact) t.approx++;
+    });
+  });
+  return t;
+}
+function gonoHtml(g){
+  const c = canvasNo(g.heightCm, g.widthCm);
+  if(!c) return '<span class="gono off">—</span>';
+  const cls = c.offspec ? 'off' : (c.exact ? '' : 'approx');
+  const tip = c.offspec ? '非標準比例，不計入總號數'
+    : (c.exact ? '標準規格' : '最接近的標準規格（非精確）');
+  const q = Math.floor(g.qty)||1;
+  return `<span class="gono ${cls}" title="${esc(tip)}">${esc(c.label)}</span>`
+    + (!c.offspec && q>1 ? `<span class="gono-sub"> ×${q}=${c.no*q}</span>` : '');
+}
+
 let saveTimer=null, quotaWarned=false;
 function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{
   state.savedAt = new Date().toISOString();
@@ -358,7 +438,7 @@ function rebuildGroupArtworks(id, g){
         yTopCm = ruleY(ss, g.heightCm);
       }
     } else { xCm = 0; yTopCm = ruleY(ss, g.heightCm); }
-    ss.artworks.push({id:g.id+'-'+i, groupId:g.id, xCm, yTopCm});
+    ss.artworks.push({id:g.id+'-'+i, groupId:g.id, xCm, yTopCm, _w:g.widthCm}); // 存下當時寬度，供下次改寬時保留中心（line 349 old._w）
   }
   if(ss.autoLayout) layoutSurface(id);
 }
@@ -439,7 +519,7 @@ function buildSections(){
         <div class="elev-scroll"><svg class="elev" data-r="svg"></svg></div>
         <div class="panel">
           <table class="rows">
-            <thead><tr><th></th><th>高 cm</th><th>寬 cm</th><th>數量</th><th>名稱</th><th></th></tr></thead>
+            <thead><tr><th></th><th>高 cm</th><th>寬 cm</th><th>號數</th><th>數量</th><th>名稱</th><th></th></tr></thead>
             <tbody data-r="tbody"></tbody>
           </table>
           <button class="add-row" data-r="add">＋ 新增畫作（高 × 寬 × 數量）</button>
@@ -484,7 +564,10 @@ function renderSurface(id){
   q('dims').textContent = he < su.L
     ? `長 ${su.L} cm · 可掛 0–${he} cm（右 ${su.L-he} cm 說明區）· 掛高離地 ${BANDS.ventTop}–${BANDS.dispTop}`
     : `長 ${su.L} cm · 可掛高 ${BANDS.dispH} cm（離地 ${BANDS.ventTop}–${BANDS.dispTop}）`;
-  q('count').textContent = ss.artworks.length ? ss.artworks.length+' 件' : '尚未配置';
+  const ct = canvasTotals([id]);
+  q('count').textContent = ct.pieces
+    ? ct.pieces+' 件 · '+ct.no+' 號'+(ct.offspec?'（'+ct.offspec+' 件非標準未計）':'')
+    : '尚未配置';
   // svg
   const svg = q('svg');
   svg.setAttribute('viewBox', `0 0 ${su.L} ${BANDS.totalH}`);
@@ -538,7 +621,8 @@ function renderSurface(id){
       t1.textContent = i+1;
     }
     const tt = el('title',{},grp);
-    tt.textContent = `#${i+1}${g.name?' · '+g.name:''} ${fmt(g.heightCm)}×${fmt(g.widthCm)} — 左 ${fmt(a.xCm)} · 上 ${fmt(a.yTopCm)}`;
+    const cn = canvasNo(g.heightCm, g.widthCm);
+    tt.textContent = `#${i+1}${g.name?' · '+g.name:''} ${fmt(g.heightCm)}×${fmt(g.widthCm)}${cn?' ('+cn.label+')':''} — 左 ${fmt(a.xCm)} · 上 ${fmt(a.yTopCm)}`;
     attachDrag(grp, id, a.id);
   });
   q('ovl').hidden = bad.size===0;
@@ -557,12 +641,13 @@ function renderSurface(id){
       </span></td>
       <td><input type="number" step="1" min="1" value="${g.heightCm}" data-f="heightCm"></td>
       <td><input type="number" step="1" min="1" value="${g.widthCm}" data-f="widthCm"></td>
+      <td class="gono-cell">${gonoHtml(g)}</td>
       <td><input type="number" step="1" min="1" max="99" value="${g.qty}" data-f="qty"></td>
       <td><input type="text" class="name-in" maxlength="40" placeholder="選填" value="${esc(g.name||'')}" data-f="name"></td>
       <td><button class="rm" title="刪除此列">✕</button></td>`;
     if(errs.length){
       const er = document.createElement('tr'); er.className='invalid';
-      er.innerHTML = `<td></td><td colspan="5" class="row-err">${errs.join('、')}</td>`;
+      er.innerHTML = `<td></td><td colspan="6" class="row-err">${errs.join('、')}</td>`;
       tbody.appendChild(tr); tbody.appendChild(er);
     } else tbody.appendChild(tr);
     tr.addEventListener('pointerenter', ()=>hlGroup(id,g.id,true));
@@ -598,8 +683,9 @@ function renderSurface(id){
   const cbox = q('coords');
   if(seq.length){
     const hasNames = ss.groups.some(g=>g.name);
-    let h = '<table><tr><th>#</th>'+(hasNames?'<th style="text-align:left">名稱</th>':'')+'<th>尺寸 高×寬</th><th>左緣 x</th><th>中心 x</th><th>上緣</th><th>下緣</th></tr>';
-    seq.forEach(({a,g},i)=>{ h += `<tr><td>${i+1}</td>${hasNames?`<td style="text-align:left">${esc(g.name||'')}</td>`:''}<td>${fmt(g.heightCm)}×${fmt(g.widthCm)}</td><td>${fmt(a.xCm)}</td><td>${fmt(a.xCm+g.widthCm/2)}</td><td>${fmt(a.yTopCm)}</td><td>${fmt(a.yTopCm-g.heightCm)}</td></tr>`; });
+    let h = '<table><tr><th>#</th>'+(hasNames?'<th style="text-align:left">名稱</th>':'')+'<th>尺寸 高×寬</th><th>號數</th><th>左緣 x</th><th>中心 x</th><th>上緣</th><th>下緣</th></tr>';
+    seq.forEach(({a,g},i)=>{ const cn=canvasNo(g.heightCm,g.widthCm);
+      h += `<tr><td>${i+1}</td>${hasNames?`<td style="text-align:left">${esc(g.name||'')}</td>`:''}<td>${fmt(g.heightCm)}×${fmt(g.widthCm)}</td><td>${cn?esc(cn.label):'—'}</td><td>${fmt(a.xCm)}</td><td>${fmt(a.xCm+g.widthCm/2)}</td><td>${fmt(a.yTopCm)}</td><td>${fmt(a.yTopCm-g.heightCm)}</td></tr>`; });
     cbox.innerHTML = h+'</table>';
   } else cbox.innerHTML = '<em>尚無畫作</em>';
   renderPlanBadges(); renderTotals();
@@ -610,8 +696,13 @@ function hlGroup(id,gid,on){
   });
 }
 function renderTotals(){
-  let n=0; SURFACES.forEach(su=>n+=state.surfaces[su.id].artworks.length);
-  document.getElementById('totalPill').textContent = '共 '+n+' 件';
+  const t = canvasTotals();
+  const pill = document.getElementById('totalPill');
+  pill.textContent = '共 '+t.pieces+' 件 · 總號數 '+t.no+' 號';
+  const note = [];
+  if(t.approx) note.push(t.approx+' 件取最接近規格（≈）');
+  if(t.offspec) note.push(t.offspec+' 件非標準比例，未計入');
+  pill.title = ['F '+t.byType.F+' · P '+t.byType.P+' · M '+t.byType.M+' · S '+t.byType.S+' 號'].concat(note).join('\n');
 }
 function renderAll(){ SURFACES.forEach(su=>renderSurface(su.id));
   document.getElementById('exTitle').value = state.title||''; }
@@ -753,6 +844,7 @@ async function exportPDF(){
     const newPage = lbl=>{ labels.push(lbl); return doc.addPage(A4); };
     const active = SURFACES.filter(su=>state.surfaces[su.id].artworks.length>0);
     const totalPieces = active.reduce((t,su)=>t+state.surfaces[su.id].artworks.length,0);
+    const CT = canvasTotals(active.map(su=>su.id)); // 號數總計
 
     /* ---- cover / stats ---- */
     let pg = newPage('HANGING PLAN');
@@ -768,12 +860,14 @@ async function exportPDF(){
         y-=th+8;
       } else { pg.drawText(state.title, {x:MARGIN, y, size:12, font:F, color:GRAY(.35)}); y-=18; }
     }
-    pg.drawText(dstr+'   ·   '+active.length+' surfaces   ·   '+totalPieces+' pieces', {x:MARGIN, y, size:9, font:F, color:GRAY(.45)});
+    pg.drawText(dstr+'   ·   '+active.length+' surfaces   ·   '+totalPieces+' pieces   ·   '+CT.no+' size no. total',
+      {x:MARGIN, y, size:9, font:F, color:GRAY(.45)});
     y-=34;
-    const cols = {surf:MARGIN, size:MARGIN+150, qty:MARGIN+280, col:MARGIN+340, name:MARGIN+410};
+    const cols = {surf:MARGIN, size:MARGIN+150, no:MARGIN+250, qty:MARGIN+312, col:MARGIN+362, name:MARGIN+416};
     const drawStatsHead = p=>{
       p.drawText(sp('SURFACE'),{x:cols.surf,y,size:7.5,font:F,color:GRAY(.45)});
       p.drawText(sp('SIZE H x W (CM)'),{x:cols.size,y,size:7.5,font:F,color:GRAY(.45)});
+      p.drawText(sp('SIZE No'),{x:cols.no,y,size:7.5,font:F,color:GRAY(.45)});
       p.drawText(sp('QTY'),{x:cols.qty,y,size:7.5,font:F,color:GRAY(.45)});
       p.drawText(sp('COLOR'),{x:cols.col,y,size:7.5,font:F,color:GRAY(.45)});
       p.drawText(sp('NAME'),{x:cols.name,y,size:7.5,font:F,color:GRAY(.45)});
@@ -788,6 +882,8 @@ async function exportPDF(){
         if(y<80){ pg = newPage('HANGING PLAN'); y=500; drawStatsHead(pg); }
         if(first){ pg.drawText(su.label.toUpperCase()+'  -  '+su.L+' CM',{x:cols.surf,y,size:9.5,font:FB}); first=false; }
         pg.drawText(fmt(g.heightCm)+' x '+fmt(g.widthCm),{x:cols.size,y,size:9.5,font:F});
+        const cn = canvasNo(g.heightCm, g.widthCm);
+        pg.drawText(cn?cn.ascii:'-',{x:cols.no,y,size:9.5,font:F,color:cn&&cn.exact?GRAY(0):GRAY(.45)});
         pg.drawText(String(g.qty),{x:cols.qty,y,size:9.5,font:F});
         pg.drawRectangle({x:cols.col,y:y-1,width:9,height:9,color:hx(PALETTE[g.colorIndex]),opacity:.25,borderColor:hx(PALETTE[g.colorIndex]),borderWidth:1});
         await drawName(pg, g.name, cols.name, y, 9, A4[0]-MARGIN-cols.name);
@@ -795,8 +891,19 @@ async function exportPDF(){
       }
       y-=4; pg.drawLine({start:{x:MARGIN,y:y+8},end:{x:A4[0]-MARGIN,y:y+8},thickness:.4,color:GRAY(.85)}); y-=8;
     }
+    if(y<74){ pg = newPage('HANGING PLAN'); y=500; drawStatsHead(pg); } // TOTAL + 註解需要 ~26pt，避免壓到頁腳
     pg.drawText('TOTAL',{x:cols.surf,y,size:9.5,font:FB});
+    pg.drawText(String(CT.no),{x:cols.no,y,size:9.5,font:FB});
     pg.drawText(totalPieces+' PIECES',{x:cols.qty,y,size:9.5,font:FB});
+    y-=13;
+    const breakdown = ['F','P','M','S'].filter(k=>CT.byType[k]).map(k=>k+' '+CT.byType[k]).join('  ·  ');
+    let ctNote = 'SIZE No. TOTAL  '+CT.no+(breakdown?'   ( '+breakdown+' )':'');
+    if(CT.approx)  ctNote += '   ·   '+CT.approx+' nearest-match (~)';
+    if(CT.offspec) ctNote += '   ·   '+CT.offspec+' off-spec ratio, excluded';
+    pg.drawText(ctNote,{x:cols.surf,y,size:7,font:F,color:GRAY(.4)});
+    y-=10;
+    pg.drawText('SIZE No. = canvas size number (F figure / P paysage / M marine / S square).  ~ = nearest standard, not exact.',
+      {x:cols.surf,y,size:6.5,font:F,color:GRAY(.55)});
 
     /* ---- per-surface pages ---- */
     let planImg = null;
@@ -814,7 +921,8 @@ async function exportPDF(){
       p.drawText(su.label.toUpperCase()+' - '+su.L+' CM',{x:MARGIN,y:505,size:13,font:FB});
       const ruleTxt = ss.verticalRule==='topline' ? 'top line @ '+fmt(ss.toplineCm)+' cm' : 'centered @ '+BANDS.centerY+' cm';
       const zoneTxt = heP<su.L ? '   ·   hangable 0-'+heP+' cm / statement zone '+heP+'-'+su.L+' cm' : '';
-      p.drawText('display zone '+BANDS.ventTop+'-'+BANDS.dispTop+' cm'+zoneTxt+'   ·   vertical: '+ruleTxt+'   ·   '+seq.length+' pieces',
+      const sct = canvasTotals([su.id]);
+      p.drawText('display zone '+BANDS.ventTop+'-'+BANDS.dispTop+' cm'+zoneTxt+'   ·   vertical: '+ruleTxt+'   ·   '+seq.length+' pieces   ·   '+sct.no+' size no.',
         {x:MARGIN,y:488,size:8.5,font:F,color:GRAY(.45)});
       // elevation (left zone; mini plan occupies right)
       const boxW = 486, boxH = 240, boxY = 225;
@@ -865,11 +973,12 @@ async function exportPDF(){
         p.drawText(lt, {x:mx+MINI_W/2-F.widthOfTextAtSize(lt,6)/2, y:myB-12, size:6, font:F, color:GRAY(.5)});
       }
       // measurement table
-      const tc = {n:MARGIN, size:MARGIN+60, left:MARGIN+200, cx:MARGIN+290, top:MARGIN+380, bot:MARGIN+470, name:MARGIN+560};
+      const tc = {n:MARGIN, size:MARGIN+52, no:MARGIN+150, left:MARGIN+208, cx:MARGIN+288, top:MARGIN+368, bot:MARGIN+448, name:MARGIN+536};
       let ty = 178;
       const drawMHead = pp=>{
         pp.drawText(sp('NO'),{x:tc.n,y:ty,size:7,font:F,color:GRAY(.45)});
         pp.drawText(sp('SIZE H x W'),{x:tc.size,y:ty,size:7,font:F,color:GRAY(.45)});
+        pp.drawText(sp('SIZE No'),{x:tc.no,y:ty,size:7,font:F,color:GRAY(.45)});
         pp.drawText(sp('LEFT X'),{x:tc.left,y:ty,size:7,font:F,color:GRAY(.45)});
         pp.drawText(sp('CENTER X'),{x:tc.cx,y:ty,size:7,font:F,color:GRAY(.45)});
         pp.drawText(sp('TOP Y'),{x:tc.top,y:ty,size:7,font:F,color:GRAY(.45)});
@@ -883,6 +992,8 @@ async function exportPDF(){
         if(ty<62){ p = newPage(su.label.toUpperCase()); ty=500; drawMHead(p); }
         p.drawText(String(i+1),{x:tc.n,y:ty,size:8.5,font:FB});
         p.drawText(fmt(g.heightCm)+' x '+fmt(g.widthCm),{x:tc.size,y:ty,size:8.5,font:F});
+        const cn = canvasNo(g.heightCm, g.widthCm);
+        p.drawText(cn?cn.ascii:'-',{x:tc.no,y:ty,size:8.5,font:F,color:cn&&cn.exact?GRAY(0):GRAY(.45)});
         p.drawText(fmt(a.xCm),{x:tc.left,y:ty,size:8.5,font:F});
         p.drawText(fmt(a.xCm+g.widthCm/2),{x:tc.cx,y:ty,size:8.5,font:F});
         p.drawText(fmt(a.yTopCm),{x:tc.top,y:ty,size:8.5,font:F});
@@ -891,7 +1002,9 @@ async function exportPDF(){
         p.drawLine({start:{x:MARGIN,y:ty-4.5},end:{x:A4[0]-MARGIN,y:ty-4.5},thickness:.3,color:GRAY(.88)});
         ty-=13;
       }
-      p.drawText('all values in cm  ·  X from wall left edge  ·  Y from floor',{x:MARGIN,y:Math.max(ty-6,48),size:6.5,font:F,color:GRAY(.55)});
+      p.drawText('all values in cm  ·  X from wall left edge  ·  Y from floor  ·  size no.: ~ = nearest standard, - = off-spec ratio'
+        + '  ·  surface total '+sct.no+' size no.'+(sct.offspec?' ('+sct.offspec+' excluded)':''),
+        {x:MARGIN,y:Math.max(ty-6,48),size:6.5,font:F,color:GRAY(.55)});
     }
 
     /* ---- chrome on every page ---- */
